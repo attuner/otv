@@ -32,27 +32,73 @@
       background: #000;
     }
 
-    /* Minimal initial click-to-start overlay required by browser autoplay policies */
+    /* Initial playback mode selection overlay */
     #start-overlay {
       position: fixed;
       inset: 0;
-      background: #000;
+      background: rgba(2, 6, 23, 0.96);
       display: flex;
       justify-content: center;
       align-items: center;
-      z-index: 999;
-      cursor: pointer;
+      z-index: 2000;
+      padding: 20px;
     }
 
-    #start-btn {
-      padding: 16px 36px;
-      font-size: 1.1rem;
+    .start-card {
+      background: #0f172a;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 16px;
+      padding: 32px 28px;
+      max-width: 520px;
+      width: 100%;
+      text-align: center;
+      color: #f8fafc;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.75);
+    }
+
+    .start-card h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .start-card p {
+      font-size: 0.95rem;
+      color: #94a3b8;
+      margin-bottom: 24px;
+    }
+
+    .start-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .start-mode-btn {
+      padding: 16px 24px;
+      font-size: 1.05rem;
       font-weight: 600;
       border: 2px solid transparent;
-      border-radius: 8px;
-      background: #2563eb;
+      border-radius: 10px;
       color: #fff;
       cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    #start-scheduled-btn {
+      background: #2563eb;
+    }
+
+    #start-scheduled-btn:hover {
+      background: #1d4ed8;
+    }
+
+    #start-category-btn {
+      background: #0f766e;
+    }
+
+    #start-category-btn:hover {
+      background: #0d9488;
     }
 
     /* High-visibility focus ring for TV remote controllers */
@@ -67,7 +113,7 @@
       box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.35);
     }
 
-    /* Always-visible transparent floating bottom-middle control bar */
+    /* Transparent floating bottom-middle control bar with auto-hide transition */
     #floating-bar {
       position: fixed;
       bottom: 20px;
@@ -80,6 +126,15 @@
       background: transparent;
       padding: 8px 12px;
       border-radius: 999px;
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 0.35s ease, visibility 0.35s ease;
+    }
+
+    #floating-bar.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
     }
 
     .float-btn {
@@ -328,8 +383,8 @@
   <!-- Toast for channel switch feedback -->
   <div id="channel-toast"></div>
 
-  <!-- Always-visible Transparent Floating Bottom-Middle Button Bar -->
-  <div id="floating-bar">
+  <!-- Transparent Floating Bottom-Middle Button Bar (auto-hides after 10s) -->
+  <div id="floating-bar" class="hidden">
     <button id="prev-ch-btn" class="float-btn" tabindex="1" title="Previous channel in category">◀ Prev</button>
     <button id="channels-btn" class="float-btn" tabindex="2" title="Open channels by category">☰ Channels</button>
     <button id="next-ch-btn" class="float-btn" tabindex="3" title="Next channel in category">Next ▶</button>
@@ -358,23 +413,31 @@
     </div>
   </div>
 
-  <!-- Initial User Interaction Overlay -->
+  <!-- Initial Mode Selection Overlay -->
   <div id="start-overlay">
-    <button id="start-btn" autofocus>Start Live TV</button>
+    <div class="start-card">
+      <h1>Live TV Stream</h1>
+      <p>How would you like to start watching?</p>
+      <div class="start-actions">
+        <button id="start-scheduled-btn" class="start-mode-btn" autofocus>▶ Play Scheduled TV Streams</button>
+        <button id="start-category-btn" class="start-mode-btn">☰ Play Category-wise Streams</button>
+      </div>
+    </div>
   </div>
 
   <script>
     const CONFIG_APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxAWmgaZ0wdkFcPcSFuMMUkqPutrGfkxg6jcWqlK5kCsnGuE2G5GXTFHznNudEzuV-pfQ/exec";
     const STORAGE_KEY = "live_tv_schedule_v1";
+    const FLOATING_HIDE_DELAY = 10000; // 10 seconds
 
     const DEFAULT_SCHEDULE = [
-      { 
-        startTime: "00:00", 
-        endTime: "23:59", 
-        title: "Default TV Stream", 
+      {
+        startTime: "00:00",
+        endTime: "23:59",
+        title: "Default TV Stream",
         category: "General",
         language: "English",
-        url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8" 
+        url: "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"
       }
     ];
 
@@ -383,15 +446,20 @@
     let hlsInstance = null;
     let isManualMode = false;
     let hasStartedStreaming = false;
+    let isAppStarted = false;
     let toastTimer = null;
+    let floatingBarTimer = null;
 
     const video = document.getElementById("tv-stream");
+    const startOverlay = document.getElementById("start-overlay");
+    const floatingBar = document.getElementById("floating-bar");
     const channelModal = document.getElementById("channel-modal");
     const channelListContainer = document.getElementById("channel-list-container");
     const nowPlayingInfo = document.getElementById("now-playing-info");
     const channelToast = document.getElementById("channel-toast");
 
-    const startBtn = document.getElementById("start-btn");
+    const startScheduledBtn = document.getElementById("start-scheduled-btn");
+    const startCategoryBtn = document.getElementById("start-category-btn");
     const prevChBtn = document.getElementById("prev-ch-btn");
     const channelsBtn = document.getElementById("channels-btn");
     const nextChBtn = document.getElementById("next-ch-btn");
@@ -407,6 +475,17 @@
       toastTimer = setTimeout(() => {
         channelToast.classList.remove("show");
       }, 2500);
+    }
+
+    function showFloatingBar() {
+      if (!isAppStarted) return;
+      floatingBar.classList.remove("hidden");
+      clearTimeout(floatingBarTimer);
+      floatingBarTimer = setTimeout(() => {
+        if (!channelModal.classList.contains("open")) {
+          floatingBar.classList.add("hidden");
+        }
+      }, FLOATING_HIDE_DELAY);
     }
 
     function initializeScheduleData() {
@@ -593,6 +672,7 @@
       renderChannelModal();
       channelModal.classList.add("open");
       channelModal.setAttribute("aria-hidden", "false");
+      clearTimeout(floatingBarTimer);
 
       const activeBtn = channelListContainer.querySelector(".channel-item.active");
       const firstCategoryBtn = channelListContainer.querySelector(".category-heading");
@@ -607,11 +687,12 @@
     function closeChannelModal() {
       channelModal.classList.remove("open");
       channelModal.setAttribute("aria-hidden", "true");
+      showFloatingBar();
       channelsBtn.focus();
     }
 
     function evaluateSchedule() {
-      if (!hasStartedStreaming || isManualMode) return; // Wait for category selection or respect manual mode
+      if (!hasStartedStreaming || isManualMode) return;
       const scheduled = getScheduledChannel();
       if (scheduled) {
         playStream(scheduled, false);
@@ -629,6 +710,10 @@
           evaluateSchedule();
           if (channelModal.classList.contains("open")) {
             renderChannelModal();
+            if (!channelModal.contains(document.activeElement)) {
+              const firstFocus = channelListContainer.querySelector(".category-heading, .channel-item") || closeModalBtn;
+              if (firstFocus) firstFocus.focus();
+            }
           }
         }
       } catch (err) {
@@ -636,8 +721,11 @@
       }
     }
 
-    function startTV() {
-      document.getElementById("start-overlay").style.display = "none";
+    function startTV(mode) {
+      if (isAppStarted) return;
+      isAppStarted = true;
+
+      startOverlay.style.display = "none";
       video.muted = false; // Unmute on explicit user interaction
 
       try {
@@ -648,26 +736,50 @@
 
       initializeScheduleData();
 
-      // Open the channels drawer right away so user chooses a category first
-      openChannelModal();
+      if (mode === "scheduled") {
+        hasStartedStreaming = true;
+        isManualMode = false;
+        evaluateSchedule();
+        showFloatingBar();
+        channelsBtn.focus();
+      } else {
+        hasStartedStreaming = false;
+        isManualMode = true;
+        openChannelModal();
+      }
 
       // Fetch schedule from Google Sheet immediately and poll for changes every 3 minutes
       loadScheduleFromSheet();
       setInterval(loadScheduleFromSheet, 180000);
 
-      // Check current time against schedule every 5 seconds to switch streams on time (once Auto Schedule is active)
+      // Check current time against schedule every 5 seconds to switch streams on time
       setInterval(evaluateSchedule, 5000);
     }
 
-    // Button listeners
-    startBtn.addEventListener("click", startTV);
-    startBtn.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.keyCode === 13) startTV();
+    // Focus the first start option automatically for TV remotes
+    window.addEventListener("load", () => {
+      startScheduledBtn.focus();
     });
 
-    prevChBtn.addEventListener("click", () => switchChannelInCategory(-1));
-    nextChBtn.addEventListener("click", () => switchChannelInCategory(1));
+    // Startup mode buttons
+    startScheduledBtn.addEventListener("click", () => startTV("scheduled"));
+    startCategoryBtn.addEventListener("click", () => startTV("category"));
+
+    // Reveal floating bar on cursor movement or touch, and reset 10s hide timer
+    document.addEventListener("mousemove", showFloatingBar);
+    document.addEventListener("touchstart", showFloatingBar, { passive: true });
+
+    // Floating bar & modal button listeners
+    prevChBtn.addEventListener("click", () => {
+      showFloatingBar();
+      switchChannelInCategory(-1);
+    });
+    nextChBtn.addEventListener("click", () => {
+      showFloatingBar();
+      switchChannelInCategory(1);
+    });
     channelsBtn.addEventListener("click", () => {
+      showFloatingBar();
       if (channelModal.classList.contains("open")) closeChannelModal();
       else openChannelModal();
     });
@@ -691,11 +803,24 @@
 
     // TV Remote Controller / Keyboard Navigation
     document.addEventListener("keydown", (e) => {
-      const startVisible = document.getElementById("start-overlay").style.display !== "none";
-      if (startVisible) return;
+      const key = e.key;
+
+      // Navigation on the startup mode selection screen
+      if (!isAppStarted) {
+        const startButtons = [startScheduledBtn, startCategoryBtn];
+        const sIdx = startButtons.indexOf(document.activeElement);
+
+        if (key === "ArrowDown" || key === "ArrowRight") {
+          e.preventDefault();
+          startButtons[(sIdx + 1) % startButtons.length].focus();
+        } else if (key === "ArrowUp" || key === "ArrowLeft") {
+          e.preventDefault();
+          startButtons[(sIdx - 1 + startButtons.length) % startButtons.length].focus();
+        }
+        return;
+      }
 
       const modalOpen = channelModal.classList.contains("open");
-      const key = e.key;
 
       // Close modal on Escape / Back button
       if (modalOpen && (key === "Escape" || key === "Backspace" || e.keyCode === 461 || e.keyCode === 10009)) {
@@ -707,16 +832,21 @@
       // Dedicated TV remote channel up / down keys
       if (key === "ChannelUp" || e.keyCode === 427) {
         e.preventDefault();
+        showFloatingBar();
         switchChannelInCategory(1);
         return;
       }
       if (key === "ChannelDown" || e.keyCode === 428) {
         e.preventDefault();
+        showFloatingBar();
         switchChannelInCategory(-1);
         return;
       }
 
       if (!modalOpen) {
+        // Wake up the floating bar on any remote key press
+        showFloatingBar();
+
         // Horizontal D-pad focus across the bottom floating bar
         const barButtons = [prevChBtn, channelsBtn, nextChBtn];
         const idx = barButtons.indexOf(document.activeElement);
