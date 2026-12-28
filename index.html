@@ -59,13 +59,15 @@
     button:focus-visible,
     button:focus,
     .channel-item:focus-visible,
-    .channel-item:focus {
+    .channel-item:focus,
+    .category-heading:focus-visible,
+    .category-heading:focus {
       outline: 3px solid #facc15 !important;
       outline-offset: 2px;
       box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.35);
     }
 
-    /* Always-visible floating bottom-middle control bar */
+    /* Always-visible transparent floating bottom-middle control bar */
     #floating-bar {
       position: fixed;
       bottom: 20px;
@@ -75,39 +77,41 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      background: rgba(15, 23, 42, 0.85);
-      backdrop-filter: blur(8px);
+      background: transparent;
       padding: 8px 12px;
       border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
     }
 
     .float-btn {
-      background: rgba(30, 41, 59, 0.95);
-      color: #f8fafc;
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: transparent;
+      color: rgba(248, 250, 252, 0.9);
+      border: 1px solid rgba(255, 255, 255, 0.35);
       border-radius: 999px;
       padding: 10px 18px;
       font-size: 0.95rem;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 0.15s ease, transform 0.1s ease;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
     }
 
-    .float-btn:hover {
-      background: #334155;
+    .float-btn:hover,
+    .float-btn:focus {
+      background: rgba(15, 23, 42, 0.45);
+      border-color: rgba(255, 255, 255, 0.8);
     }
 
     #channels-btn {
-      background: #2563eb;
-      border-color: #3b82f6;
+      background: transparent;
+      border-color: rgba(255, 255, 255, 0.55);
       padding: 10px 24px;
     }
 
-    #channels-btn:hover {
-      background: #1d4ed8;
+    #channels-btn:hover,
+    #channels-btn:focus {
+      background: rgba(37, 99, 235, 0.45);
+      border-color: #60a5fa;
     }
 
     /* Category-wise Channel Drawer / Modal */
@@ -210,15 +214,37 @@
       margin-bottom: 22px;
     }
 
+    /* Clickable / focusable category button to start streaming that category */
     .category-heading {
+      width: 100%;
+      background: transparent;
+      border: none;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.25);
       font-size: 1.05rem;
       font-weight: 700;
       color: #38bdf8;
       margin-bottom: 10px;
-      padding-bottom: 4px;
-      border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+      padding: 6px 8px;
+      text-align: left;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-radius: 6px;
+    }
+
+    .category-heading:hover {
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    .category-play-hint {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #cbd5e1;
+      text-transform: none;
+      letter-spacing: 0;
     }
 
     .channel-grid {
@@ -302,7 +328,7 @@
   <!-- Toast for channel switch feedback -->
   <div id="channel-toast"></div>
 
-  <!-- Always-visible Floating Bottom-Middle Button Bar -->
+  <!-- Always-visible Transparent Floating Bottom-Middle Button Bar -->
   <div id="floating-bar">
     <button id="prev-ch-btn" class="float-btn" tabindex="1" title="Previous channel in category">◀ Prev</button>
     <button id="channels-btn" class="float-btn" tabindex="2" title="Open channels by category">☰ Channels</button>
@@ -315,7 +341,7 @@
       <div class="modal-header">
         <div class="modal-title-wrap">
           <h2>Channels by Category</h2>
-          <div id="now-playing-info">Playing: --</div>
+          <div id="now-playing-info">Select a category or channel to start streaming</div>
         </div>
         <div class="header-actions">
           <button id="resume-schedule-btn" class="ctrl-btn primary" title="Return to automatic time schedule">Auto Schedule</button>
@@ -356,6 +382,7 @@
     let activeChannel = null;
     let hlsInstance = null;
     let isManualMode = false;
+    let hasStartedStreaming = false;
     let toastTimer = null;
 
     const video = document.getElementById("tv-stream");
@@ -426,6 +453,7 @@
 
     function playStream(channel, manual = false) {
       if (!channel) return;
+      hasStartedStreaming = true;
       if (manual) isManualMode = true;
 
       if (activeChannel && activeChannel.url === channel.url && activeChannel.title === channel.title) {
@@ -475,6 +503,14 @@
       }
     }
 
+    function playCategory(categoryName) {
+      const categoryChannels = getChannelsByCategory(categoryName);
+      if (categoryChannels.length > 0) {
+        playStream(categoryChannels[0], true);
+        closeChannelModal();
+      }
+    }
+
     function switchChannelInCategory(step) {
       if (!schedule || schedule.length === 0) return;
       const currentCategory = getChannelCategory(activeChannel || schedule[0]);
@@ -507,9 +543,13 @@
         const block = document.createElement("div");
         block.className = "category-block";
 
-        const heading = document.createElement("div");
+        const heading = document.createElement("button");
+        heading.type = "button";
         heading.className = "category-heading";
-        heading.textContent = `${cat} (${grouped[cat].length})`;
+        heading.innerHTML = `<span>${cat} (${grouped[cat].length})</span><span class="category-play-hint">▶ Play category</span>`;
+        heading.addEventListener("click", () => {
+          playCategory(cat);
+        });
         block.appendChild(heading);
 
         const grid = document.createElement("div");
@@ -555,8 +595,9 @@
       channelModal.setAttribute("aria-hidden", "false");
 
       const activeBtn = channelListContainer.querySelector(".channel-item.active");
+      const firstCategoryBtn = channelListContainer.querySelector(".category-heading");
       const firstBtn = channelListContainer.querySelector(".channel-item");
-      const target = activeBtn || firstBtn || closeModalBtn;
+      const target = activeBtn || firstCategoryBtn || firstBtn || closeModalBtn;
       if (target) {
         target.focus();
         target.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -570,7 +611,7 @@
     }
 
     function evaluateSchedule() {
-      if (isManualMode) return; // Respect manual channel selection
+      if (!hasStartedStreaming || isManualMode) return; // Wait for category selection or respect manual mode
       const scheduled = getScheduledChannel();
       if (scheduled) {
         playStream(scheduled, false);
@@ -606,15 +647,15 @@
       } catch (e) {}
 
       initializeScheduleData();
-      evaluateSchedule();
 
-      channelsBtn.focus();
+      // Open the channels drawer right away so user chooses a category first
+      openChannelModal();
 
       // Fetch schedule from Google Sheet immediately and poll for changes every 3 minutes
       loadScheduleFromSheet();
       setInterval(loadScheduleFromSheet, 180000);
 
-      // Check current time against schedule every 5 seconds to switch streams on time
+      // Check current time against schedule every 5 seconds to switch streams on time (once Auto Schedule is active)
       setInterval(evaluateSchedule, 5000);
     }
 
@@ -633,6 +674,7 @@
 
     closeModalBtn.addEventListener("click", closeChannelModal);
     resumeScheduleBtn.addEventListener("click", () => {
+      hasStartedStreaming = true;
       isManualMode = false;
       evaluateSchedule();
       closeChannelModal();
