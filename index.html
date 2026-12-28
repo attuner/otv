@@ -443,6 +443,7 @@
 
     let schedule = [];
     let activeChannel = null;
+    let activeCategory = null;
     let hlsInstance = null;
     let isManualMode = false;
     let hasStartedStreaming = false;
@@ -530,17 +531,25 @@
       return schedule.filter(item => getChannelCategory(item) === categoryName);
     }
 
-    function playStream(channel, manual = false) {
+    function playStream(channel, manual = false, forceReload = false) {
       if (!channel) return;
       hasStartedStreaming = true;
       if (manual) isManualMode = true;
 
-      if (activeChannel && activeChannel.url === channel.url && activeChannel.title === channel.title) {
+      const cat = getChannelCategory(channel);
+      activeCategory = cat;
+
+      if (
+        !forceReload &&
+        activeChannel &&
+        activeChannel.url === channel.url &&
+        activeChannel.title === channel.title &&
+        getChannelCategory(activeChannel) === cat
+      ) {
         return;
       }
       activeChannel = channel;
 
-      const cat = getChannelCategory(channel);
       const modeLabel = isManualMode ? "Manual" : "Scheduled";
       nowPlayingInfo.textContent = `Playing: ${channel.title || "Stream"} (${cat}) • ${modeLabel}`;
       showToast(`${channel.title || "Stream"} — ${cat}`);
@@ -585,17 +594,21 @@
     function playCategory(categoryName) {
       const categoryChannels = getChannelsByCategory(categoryName);
       if (categoryChannels.length > 0) {
-        playStream(categoryChannels[0], true);
+        activeCategory = categoryName;
+        playStream(categoryChannels[0], true, true);
         closeChannelModal();
       }
     }
 
     function switchChannelInCategory(step) {
       if (!schedule || schedule.length === 0) return;
-      const currentCategory = getChannelCategory(activeChannel || schedule[0]);
+      const currentCategory = activeCategory || getChannelCategory(activeChannel || schedule[0]);
       const categoryChannels = getChannelsByCategory(currentCategory);
-      if (categoryChannels.length <= 1) {
-        showToast(`Only 1 channel in ${currentCategory}`);
+      if (categoryChannels.length === 0) return;
+
+      if (categoryChannels.length === 1) {
+        playStream(categoryChannels[0], true, true);
+        showToast(`${categoryChannels[0].title || "Stream"} — ${currentCategory}`);
         return;
       }
 
@@ -605,7 +618,7 @@
       const safeIndex = currentIndex === -1 ? 0 : currentIndex;
       const nextIndex = (safeIndex + step + categoryChannels.length) % categoryChannels.length;
 
-      playStream(categoryChannels[nextIndex], true);
+      playStream(categoryChannels[nextIndex], true, true);
     }
 
     function renderChannelModal() {
@@ -656,7 +669,7 @@
           btn.appendChild(metaEl);
 
           btn.addEventListener("click", () => {
-            playStream(ch, true);
+            playStream(ch, true, true);
             closeChannelModal();
           });
 
@@ -695,7 +708,7 @@
       if (!hasStartedStreaming || isManualMode) return;
       const scheduled = getScheduledChannel();
       if (scheduled) {
-        playStream(scheduled, false);
+        playStream(scheduled, false, false);
       }
     }
 
